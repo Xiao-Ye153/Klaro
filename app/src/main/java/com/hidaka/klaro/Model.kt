@@ -6,16 +6,16 @@ import android.util.Size
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.video.Quality
 
-enum class Mode(val label: String) { PHOTO("FOTO"), VIDEO("VIDEO"), PORTRAIT("PORTRAIT") }
+enum class Mode(val label: String) { PHOTO("PHOTO"), VIDEO("VIDEO"), PORTRAIT("PORTRAIT") }
 
 enum class Asp(val label: String, val r: Float) {
-    A34("3:4", 3f / 4f), A916("9:16", 9f / 16f), A11("1:1", 1f), A169("16:9", 16f / 9f)
+    FULL("FULL", 0f), A34("3:4", 3f / 4f), A916("9:16", 9f / 16f), A11("1:1", 1f), A169("16:9", 16f / 9f)
 }
 
 enum class Qual(val label: String, val v: Quality, val photo: Size) {
-    HD("HD", Quality.HD, Size(1280, 960)),
-    FHD("FHD", Quality.FHD, Size(2560, 1920)),
-    MAX("MAX", Quality.UHD, Size(4000, 3000))
+    HD("720", Quality.HD, Size(1280, 960)),
+    FHD("1080", Quality.FHD, Size(2560, 1920)),
+    MAX("2160", Quality.UHD, Size(4000, 3000))
 }
 
 enum class Ext(val label: String, val mode: Int) {
@@ -25,7 +25,7 @@ enum class Ext(val label: String, val mode: Int) {
 enum class Panel { NONE, MENU, EV, TOOLS, WATERMARK, ABOUT }
 
 enum class GlassLv(val label: String, val k: Float) {
-    CLEAR("CLEAR", 0.5f), NORMAL("NORMAL", 1f), FROST("FROST", 1.9f)
+    CLEAR("CLEAR", 0.35f), NORMAL("NORMAL", 0.62f), FROST("FROST", 0.85f)
 }
 
 enum class Wb(val label: String, val v: Int) {
