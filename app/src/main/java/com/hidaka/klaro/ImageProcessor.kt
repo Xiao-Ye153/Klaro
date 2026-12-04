@@ -17,6 +17,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import java.io.ByteArrayOutputStream
@@ -27,6 +28,8 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+
+class Saved(val uri: Uri, val name: String, val live: Boolean)
 
 fun stamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
 
@@ -177,6 +180,12 @@ object ImageProcessor {
         return out
     }
 
+    fun thumb(b: Bitmap): Bitmap {
+        val s = min(b.width, b.height)
+        val sq = Bitmap.createBitmap(b, (b.width - s) / 2, (b.height - s) / 2, s, s)
+        return Bitmap.createScaledBitmap(sq, 128, 128, true)
+    }
+
     fun jpeg(b: Bitmap): ByteArray {
         val bos = ByteArrayOutputStream()
         b.compress(Bitmap.CompressFormat.JPEG, 95, bos)
@@ -197,7 +206,7 @@ object ImageProcessor {
         return jpeg.copyOfRange(0, 2) + seg + jpeg.copyOfRange(2, jpeg.size) + video
     }
 
-    fun save(ctx: Context, jpeg: ByteArray, mp4: File?): Boolean {
+    fun save(ctx: Context, jpeg: ByteArray, mp4: File?): Saved? {
         val live = mp4 != null && mp4.exists() && mp4.length() > 0
         val data = if (live) withMotion(jpeg, mp4!!.readBytes()) else jpeg
         val name = (if (live) "MVIMG_" else "Klaro_") + stamp() + ".jpg"
@@ -205,9 +214,9 @@ object ImageProcessor {
         cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name)
         cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
         if (Build.VERSION.SDK_INT >= 29) cv.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Klaro")
-        val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: return false
-        val os = ctx.contentResolver.openOutputStream(uri) ?: return false
+        val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: return null
+        val os = ctx.contentResolver.openOutputStream(uri) ?: return null
         os.use { it.write(data) }
-        return true
+        return Saved(uri, name, live)
     }
 }
