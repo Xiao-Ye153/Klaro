@@ -46,7 +46,7 @@ fun Modifier.tap(onClick: () -> Unit): Modifier =
     this.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
 
 // ---------------- Ikon (digambar sendiri) ----------------
-enum class IK { FLASH, LIVE, HDR, ASPECT, QUALITY, EIS, EXPOSURE, GRID, TIMER, LEVEL, GLASS, TOOLS, CINEMATIC, ABOUT, DOTS, FLIP, GALLERY }
+enum class IK { FLASH, LIVE, HDR, ASPECT, QUALITY, EIS, EXPOSURE, GRID, TIMER, LEVEL, GLASS, TOOLS, CINEMATIC, ABOUT, DOTS, FLIP, GALLERY, SHARP }
 
 private fun DrawScope.corners(c: Color, s: Float, sw: Float) {
     val m = s * 0.06f
@@ -148,6 +148,11 @@ fun Ico(k: IK, tint: Color, sz: Dp = 30.dp, label: String = "", off: Boolean = f
                         topLeft = Offset(s * .14f, s * .14f), size = Size(s * .72f, s * .72f), style = st)
                     drawLine(tint, o(.84f, .38f), o(.9f, .24f), sw, cap); drawLine(tint, o(.84f, .38f), o(.70f, .34f), sw, cap)
                     drawLine(tint, o(.16f, .62f), o(.10f, .76f), sw, cap); drawLine(tint, o(.16f, .62f), o(.30f, .66f), sw, cap)
+                }
+                IK.SHARP -> {
+                    val p = Path()
+                    p.moveTo(.5f * s, .06f * s); p.lineTo(.95f * s, .92f * s); p.lineTo(.05f * s, .92f * s); p.close()
+                    drawPath(p, tint, style = st)
                 }
                 IK.GALLERY -> {
                     drawRoundRect(color = tint, topLeft = o(.1f, .16f), size = Size(.8f * s, .68f * s),
