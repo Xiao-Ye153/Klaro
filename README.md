@@ -1,4 +1,4 @@
-# Klaro v0.2
+# Klaro v0.3
 Kamera Android liquid glass. Kotlin + Jetpack Compose + CameraX.
 
 ## Build tanpa PC
