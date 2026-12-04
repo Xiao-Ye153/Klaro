@@ -11,16 +11,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 
-val AccentA = Color(0xFF5EF2FF)
-val AccentB = Color(0xFF9B7BFF)
-val AccentBrush = Brush.linearGradient(listOf(AccentA, AccentB))
+val Yellow = Color(0xFFFFD60A)
+val AccentA = Yellow
+val AccentB = Yellow
+val AccentBrush = Brush.linearGradient(listOf(Yellow, Yellow))
 
-val LocalGlass = compositionLocalOf { 1f }
+/** Opasitas dasar kaca asap (diatur lewat mode GLASS). */
+val LocalGlass = compositionLocalOf { 0.62f }
 
-/** Efek kaca: gradient tembus pandang + tepi bercahaya (specular). */
+/** Kaca gelap: dasar asap tembus pandang + kilau atas + tepi bercahaya. */
 @Composable
 fun Glass(
     modifier: Modifier = Modifier,
@@ -32,19 +33,15 @@ fun Glass(
     Box(
         modifier
             .clip(shape)
-            .background(Color.Black.copy(alpha = (0.18f * k).coerceAtMost(0.6f)))
+            .background(Color(0xFF1A1A1C).copy(alpha = k))
             .background(
-                Brush.verticalGradient(
-                    listOf(
-                        tint.copy(alpha = (0.24f * k).coerceAtMost(0.7f)),
-                        tint.copy(alpha = (0.07f * k).coerceAtMost(0.4f))
-                    )
-                )
+                Brush.verticalGradient(listOf(Color.White.copy(0.15f), Color.White.copy(0.02f)))
             )
+            .then(if (tint != Color.White) Modifier.background(tint.copy(alpha = 0.12f)) else Modifier)
             .border(
                 1.dp,
                 Brush.linearGradient(
-                    listOf(Color.White.copy(0.75f), Color.White.copy(0.05f), Color.White.copy(0.35f))
+                    listOf(Color.White.copy(0.55f), Color.White.copy(0.08f), Color.White.copy(0.28f))
                 ),
                 shape
             ),
