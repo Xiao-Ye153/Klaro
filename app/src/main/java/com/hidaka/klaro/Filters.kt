@@ -33,10 +33,10 @@ enum class Filt(val label: String, val matrix: FloatArray?) {
     STANDAR("Standar", null),
     VIVID("Vivid", build(sat = 1.55f, contrast = 1.05f)),
     HANGAT("Hangat", build(sat = 1.1f, r = 1.08f, b = 0.88f)),
-    DINGIN("Dingin", build(sat = 1.05f, r = 0.9f, b = 1.12f)),
     DRAMATIS("Dramatis", build(sat = 0.85f, contrast = 1.35f)),
     DRAMATIS_DINGIN("Dramatis Dingin", build(sat = 0.8f, contrast = 1.35f, r = 0.9f, b = 1.12f)),
     DRAMATIS_HANGAT("Dramatis Hangat", build(sat = 0.9f, contrast = 1.35f, r = 1.1f, b = 0.85f)),
+    DINGIN("Dingin", build(sat = 1.05f, r = 0.9f, b = 1.12f)),
     MONO("Mono", build(sat = 0f, contrast = 1.15f)),
     SINEMA("Sinema", build(sat = 1.15f, contrast = 1.18f, r = 1.07f, g = 1.0f, b = 0.94f))
 }
