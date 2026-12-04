@@ -22,6 +22,10 @@ enum class Ext(val label: String, val mode: Int) {
     OFF("HDR OFF", -1), HDR("HDR", ExtensionMode.HDR), NIGHT("NIGHT", ExtensionMode.NIGHT)
 }
 
+enum class Sharp(val label: String, val k: Float) {
+    OFF("OFF", 0f), LOW("LOW", 0.35f), MID("MID", 0.65f), HIGH("HI", 1f)
+}
+
 enum class Panel { NONE, MENU, EV, TOOLS, WATERMARK, ABOUT }
 
 enum class GlassLv(val label: String, val k: Float) {
