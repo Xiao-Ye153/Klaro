@@ -37,7 +37,7 @@ object ImageProcessor {
 
     fun process(
         src: Bitmap, rot: Int, mirror: Boolean, aspect: Float, filt: Filt,
-        blur: Float, wm: Watermark, autoText: String
+        blur: Float, wm: Watermark, autoText: String, sharp: Float = 0f, ai: Boolean = false
     ): Bitmap {
         var b = src
         if (rot != 0 || mirror) {
@@ -56,7 +56,11 @@ object ImageProcessor {
                 Bitmap.createBitmap(b, 0, (b.height - nh) / 2, b.width, nh)
             }
         }
-        if (blur > 0f) b = portrait(b, blur)
+        if (sharp > 0f) b = Sharpen.apply(b, sharp)
+        if (blur > 0f) {
+            val mk = if (ai) Segment.run(b) else null
+            b = if (mk != null) portraitMask(b, blur, mk) else portrait(b, blur)
+        }
         val fm = filt.matrix
         if (fm != null) b = applyMatrix(b, fm)
         if (wm.style != WmStyle.OFF) {
@@ -106,6 +110,29 @@ object ImageProcessor {
         mp.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
         c.drawRect(0f, 0f, w, h, mp)
         c.restoreToCount(layer)
+        return blurred
+    }
+
+    /** Bokeh AI: orang (hasil segmentasi ML Kit) tetap tajam, latar di-blur. */
+    private fun portraitMask(b: Bitmap, blur: Float, mk: SegMask): Bitmap {
+        val w = b.width.toFloat()
+        val h = b.height.toFloat()
+        val blurred = softBlur(b, blur).copy(Bitmap.Config.ARGB_8888, true)
+        val px = IntArray(mk.w * mk.h)
+        for (i in px.indices) {
+            val t = ((mk.conf[i] - 0.35f) / 0.40f).coerceIn(0f, 1f)
+            val a = (t * t * (3f - 2f * t) * 255f).toInt()
+            px[i] = (a shl 24) or 0xFFFFFF
+        }
+        val mb = Bitmap.createBitmap(px, mk.w, mk.h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(blurred)
+        val layer = c.saveLayer(0f, 0f, w, h, null)
+        c.drawBitmap(b, 0f, 0f, null)
+        val p = Paint(Paint.FILTER_BITMAP_FLAG)
+        p.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        c.drawBitmap(mb, null, RectF(0f, 0f, w, h), p)
+        c.restoreToCount(layer)
+        mb.recycle()
         return blurred
     }
 
@@ -196,9 +223,16 @@ object ImageProcessor {
     private fun withMotion(jpeg: ByteArray, video: ByteArray): ByteArray {
         val xmp = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
             "<rdf:Description rdf:about=\"\" xmlns:GCamera=\"http://ns.google.com/photos/1.0/camera/\" " +
+            "xmlns:Container=\"http://ns.google.com/photos/1.0/container/\" " +
+            "xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\" " +
+            "GCamera:MotionPhoto=\"1\" GCamera:MotionPhotoVersion=\"1\" GCamera:MotionPhotoPresentationTimestampUs=\"0\" " +
             "GCamera:MicroVideo=\"1\" GCamera:MicroVideoVersion=\"1\" " +
-            "GCamera:MicroVideoOffset=\"${video.size}\" GCamera:MicroVideoPresentationTimestampUs=\"0\"/>" +
-            "</rdf:RDF></x:xmpmeta>"
+            "GCamera:MicroVideoOffset=\"${video.size}\" GCamera:MicroVideoPresentationTimestampUs=\"0\">" +
+            "<Container:Directory><rdf:Seq>" +
+            "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Mime=\"image/jpeg\" Item:Semantic=\"Primary\" Item:Length=\"0\" Item:Padding=\"0\"/></rdf:li>" +
+            "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Mime=\"video/mp4\" Item:Semantic=\"MotionPhoto\" Item:Length=\"${video.size}\" Item:Padding=\"0\"/></rdf:li>" +
+            "</rdf:Seq></Container:Directory>" +
+            "</rdf:Description></rdf:RDF></x:xmpmeta>"
         val header = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.US_ASCII)
         val payload = header + xmp.toByteArray(Charsets.UTF_8)
         val len = payload.size + 2
