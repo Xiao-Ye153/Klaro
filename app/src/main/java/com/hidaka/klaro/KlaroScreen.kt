@@ -79,7 +79,13 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import android.util.Log
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 class MTile(val title: String, val ik: IK, val label: String, val off: Boolean, val on: Boolean, val onClick: () -> Unit)
@@ -123,6 +129,8 @@ fun KlaroScreen() {
     var cinematic by remember { mutableStateOf(false) }
     var fNum by remember { mutableFloatStateOf(2.8f) }
     var aiDepth by remember { mutableStateOf(true) }
+    var sharp by remember { mutableStateOf(Sharp.MID) }
+    var hdrBusy by remember { mutableStateOf(false) }
     var man by remember { mutableStateOf(Manual()) }
     var wm by remember { mutableStateOf(loadWm(ctx)) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
@@ -133,7 +141,7 @@ fun KlaroScreen() {
         "Shot on ${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} • Klaro"
     }
     val eisOn = eis || cinematic
-    val roll by rememberRoll(levelOn)
+    val rollState = rememberRoll(levelOn)
 
     fun toast(s: String) = main.execute {
         toastMsg = s
@@ -204,10 +212,16 @@ fun KlaroScreen() {
                         cam = provider.bindToLifecycle(owner, selector, *s.toTypedArray())
                         used = s
                         break
-                    } catch (e: Exception) { }
+                    } catch (e: Exception) {
+                        Log.e("Klaro", "bind gagal (${s.size} use case): ${e.message}", e)
+                    }
                 }
                 camera = cam
                 liveActive = used.contains(videoCapture) && mode != Mode.VIDEO
+                if (live && mode != Mode.VIDEO && !liveActive) {
+                    toast(if (useExt) "Live mati: tidak bisa bareng HDR/Night bawaan"
+                          else "Live tidak didukung kombinasi kamera HP ini")
+                }
                 zoom = 1f
                 evIndex = 0f
             }, main)
@@ -223,11 +237,80 @@ fun KlaroScreen() {
     LaunchedEffect(camera, man, cinematic) { camera?.let { applyManual(it, man, caps, cinematic) } }
 
     // ---------- Aksi ----------
+    fun afterSave(res: Saved?, th: Bitmap?) {
+        if (res != null) {
+            lastUri = res.uri
+            lastVideo = false
+            if (th != null) lastThumb = th.asImageBitmap()
+            toast("Photo saved: " + res.name)
+        } else toast("Gagal menyimpan")
+    }
+
+    suspend fun grab(): Pair<Bitmap, Int> = suspendCancellableCoroutine { cont ->
+        imageCapture.takePicture(bg, object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureSuccess(image: ImageProxy) {
+                var res: Pair<Bitmap, Int>? = null
+                var err: Throwable? = null
+                try { res = Pair(image.toBitmap(), image.imageInfo.rotationDegrees) }
+                catch (e: Throwable) { err = e }
+                finally { image.close() }
+                val r = res
+                if (r != null) cont.resume(r)
+                else cont.resumeWithException(err ?: IllegalStateException("frame kosong"))
+            }
+            override fun onError(e: ImageCaptureException) { cont.resumeWithException(e) }
+        })
+    }
+
+    /** HDR software: 3 foto (EV rendah, normal, tinggi) lalu digabung. */
+    fun captureHdr(ar: Float, f: Filt, w: Watermark, mir: Boolean, shp: Float) {
+        val cam = camera ?: return
+        val es = cam.cameraInfo.exposureState
+        val rng = es.exposureCompensationRange
+        val step = es.exposureCompensationStep.toFloat()
+        if (rng.upper == 0 || step <= 0f) { toast("HDR: HP ini mengunci EV, bracketing tidak bisa"); return }
+        val base = evIndex.roundToInt()
+        val d = (2f / step).roundToInt().coerceAtLeast(1)
+        val idxs = listOf((base - d).coerceIn(rng.lower, rng.upper), base, (base + d).coerceIn(rng.lower, rng.upper))
+        hdrBusy = true
+        toast("HDR… tahan HP")
+        scope.launch {
+            val frames = ArrayList<Bitmap>()
+            var rot = 0
+            try {
+                for (idx in idxs) {
+                    cam.cameraControl.setExposureCompensationIndex(idx).awaitOn(main)
+                    delay(400)
+                    val (bmp, r) = grab()
+                    frames += bmp
+                    rot = r
+                }
+                val result = withContext(Dispatchers.Default) {
+                    val fused = Hdr.fuse(frames)
+                    val out = ImageProcessor.process(fused, rot, mir, ar, f, 0f, w, autoText, shp, false)
+                    val th = ImageProcessor.thumb(out)
+                    Pair(ImageProcessor.save(ctx, ImageProcessor.jpeg(out), null), th)
+                }
+                afterSave(result.first, result.second)
+            } catch (e: Throwable) {
+                Log.e("Klaro", "HDR gagal", e)
+                toast("HDR gagal: ${e.message}")
+            } finally {
+                runCatching { cam.cameraControl.setExposureCompensationIndex(base) }
+                hdrBusy = false
+            }
+        }
+    }
+
     fun capture() {
         val ar = if (asp == Asp.FULL) fullRatio else asp.r
         val f = filt
         val w = wm
         val mir = lens == CameraSelector.LENS_FACING_FRONT
+        val shp = sharp.k
+        val softHdr = mode == Mode.PHOTO && ext == Ext.HDR && !availExt.contains(ExtensionMode.HDR)
+        if (softHdr) { captureHdr(ar, f, w, mir, shp); return }
+        val aiPortrait = mode == Mode.PORTRAIT && !nativeBokeh && aiDepth
         val blur = if (mode == Mode.PORTRAIT && !nativeBokeh)
             (1f - (fNum - 1.4f) / 14.6f).coerceIn(0f, 1f) else 0f
         val withLive = liveActive && mode != Mode.VIDEO
@@ -279,7 +362,7 @@ fun KlaroScreen() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 try {
                     val out = ImageProcessor.process(
-                        image.toBitmap(), image.imageInfo.rotationDegrees, mir, ar, f, blur, w, autoText
+                        image.toBitmap(), image.imageInfo.rotationDegrees, mir, ar, f, blur, w, autoText, shp, aiPortrait
                     )
                     val th = ImageProcessor.thumb(out)
                     val bytes = ImageProcessor.jpeg(out)
@@ -319,6 +402,7 @@ fun KlaroScreen() {
     }
 
     fun onShutter() {
+        if (hdrBusy) return
         val active = recording
         if (active != null) { active.stop(); recording = null; return }
         val action = { if (mode == Mode.VIDEO) startRecord() else capture() }
@@ -360,10 +444,18 @@ fun KlaroScreen() {
     fun cycleAsp() { asp = Asp.values()[(asp.ordinal + 1) % Asp.values().size] }
     fun cycleQual() { qual = Qual.values()[(qual.ordinal + 1) % Qual.values().size] }
     fun cycleExt() {
-        val opts = listOf(Ext.OFF) + listOf(Ext.HDR, Ext.NIGHT).filter { availExt.contains(it.mode) }
-        if (opts.size == 1) toast("HDR/Night bawaan HP tidak tersedia")
-        else ext = opts[(opts.indexOf(ext) + 1) % opts.size]
+        val opts = listOf(Ext.OFF, Ext.HDR) + listOf(Ext.NIGHT).filter { availExt.contains(it.mode) }
+        ext = opts[(opts.indexOf(ext) + 1) % opts.size]
+        toast(
+            when (ext) {
+                Ext.HDR -> if (availExt.contains(ExtensionMode.HDR)) "HDR bawaan HP aktif"
+                           else "HDR software aktif (3 foto digabung, tahan HP stabil)"
+                Ext.NIGHT -> "Night bawaan HP aktif"
+                Ext.OFF -> "HDR mati"
+            }
+        )
     }
+    fun cycleSharp() { sharp = Sharp.values()[(sharp.ordinal + 1) % Sharp.values().size] }
 
     val tiles = listOf(
         MTile("FLASH", IK.FLASH, "", flash == ImageCapture.FLASH_MODE_OFF, flash != ImageCapture.FLASH_MODE_OFF) { cycleFlash() },
@@ -420,6 +512,7 @@ fun KlaroScreen() {
                     }
                 }
                 if (levelOn) Canvas(Modifier.fillMaxSize()) {
+                    val roll = rollState.value
                     val flat = abs(roll) < 1.5f
                     rotate(-roll) {
                         drawLine(
@@ -467,6 +560,7 @@ fun KlaroScreen() {
                     TopIcon(IK.HDR, ext != Ext.OFF, off = ext == Ext.OFF) { cycleExt() }
                 }
                 TopIcon(IK.ASPECT, asp != Asp.FULL, label = asp.label) { cycleAsp() }
+                if (mode != Mode.VIDEO) TopIcon(IK.SHARP, sharp != Sharp.OFF, label = sharp.label) { cycleSharp() }
             }
             if (live && mode != Mode.VIDEO) {
                 Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 68.dp)) {
