@@ -1,4 +1,4 @@
-# Klaro v0.3
+# Klaro v0.4
 Kamera Android liquid glass. Kotlin + Jetpack Compose + CameraX.
 
 ## Build tanpa PC
@@ -14,3 +14,11 @@ Kamera Android liquid glass. Kotlin + Jetpack Compose + CameraX.
 - HDR / Night / Bokeh bawaan vendor via CameraX Extensions (jika HP mendukung)
 - Filter (live preview + hasil foto), aspect ratio, quality, EIS, mode GLASS
 - Watermark: Glass / Frame / Polaroid (Auto nama HP atau Custom, height/width/roundness)
+
+## Perubahan v0.4
+- Build sekarang RELEASE (R8 + shrink resources): jauh lebih ringan dibanding APK debug.
+- HDR: pakai ekstensi bawaan HP jika ada; jika tidak, HDR software (3 foto EV -2/0/+2 digabung exposure fusion).
+- Bokeh PORTRAIT mode AI: segmentasi orang beneran (ML Kit, model offline), bukan lingkaran radial.
+- SHARP (ikon segitiga di atas): penajaman adaptif OFF/LOW/MID/HI (ambang noise, proteksi highlight, anti-halo).
+- Live Photo: format Motion Photo v2 + MicroVideo; kalau kombinasi kamera tidak didukung sekarang ada pesan, bukan diam saja.
+- Level: tidak lagi merender ulang seluruh layar tiap frame sensor.
