@@ -3,14 +3,16 @@ package com.hidaka.klaro
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.view.View
-import android.widget.Toast
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -34,15 +36,21 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -51,9 +59,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -68,8 +82,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class Tile(val title: String, val value: String, val on: Boolean, val onClick: () -> Unit)
+class MTile(val title: String, val ik: IK, val label: String, val off: Boolean, val on: Boolean, val onClick: () -> Unit)
 
+@OptIn(ExperimentalAnimationApi::class)
 @SuppressLint("MissingPermission")
 @Composable
 fun KlaroScreen() {
@@ -88,10 +103,12 @@ fun KlaroScreen() {
     var grid by remember { mutableStateOf(false) }
     var levelOn by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Panel.NONE) }
+    var toolsTab by remember { mutableIntStateOf(0) }
     var evIndex by remember { mutableFloatStateOf(0f) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var recording by remember { mutableStateOf<Recording?>(null) }
-    var asp by remember { mutableStateOf(Asp.A34) }
+    var asp by remember { mutableStateOf(Asp.FULL) }
+    var fullRatio by remember { mutableFloatStateOf(0.5f) }
     var qual by remember { mutableStateOf(Qual.FHD) }
     var eis by remember { mutableStateOf(false) }
     var timer by remember { mutableIntStateOf(0) }
@@ -105,15 +122,23 @@ fun KlaroScreen() {
     var filt by remember { mutableStateOf(Filt.STANDAR) }
     var cinematic by remember { mutableStateOf(false) }
     var fNum by remember { mutableFloatStateOf(2.8f) }
+    var aiDepth by remember { mutableStateOf(true) }
     var man by remember { mutableStateOf(Manual()) }
     var wm by remember { mutableStateOf(loadWm(ctx)) }
+    var toastMsg by remember { mutableStateOf<String?>(null) }
+    var lastUri by remember { mutableStateOf<Uri?>(null) }
+    var lastVideo by remember { mutableStateOf(false) }
+    var lastThumb by remember { mutableStateOf<ImageBitmap?>(null) }
     val autoText = remember {
         "Shot on ${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} • Klaro"
     }
     val eisOn = eis || cinematic
     val roll by rememberRoll(levelOn)
 
-    fun toast(s: String) = main.execute { Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show() }
+    fun toast(s: String) = main.execute {
+        toastMsg = s
+        scope.launch { delay(2200); if (toastMsg == s) toastMsg = null }
+    }
 
     val imageCapture = remember(qual) {
         val rs = ResolutionSelector.Builder().setResolutionStrategy(
@@ -137,7 +162,6 @@ fun KlaroScreen() {
         }
     }
 
-    // Filter live di preview
     LaunchedEffect(filt, cinematic) {
         val m = (if (cinematic) Filt.SINEMA else filt).matrix
         previewView.setLayerType(
@@ -146,7 +170,6 @@ fun KlaroScreen() {
         )
     }
 
-    // Bind kamera
     DisposableEffect(lens, mode, ext, live, imageCapture, videoCapture) {
         val pf = ProcessCameraProvider.getInstance(ctx)
         pf.addListener({
@@ -201,7 +224,7 @@ fun KlaroScreen() {
 
     // ---------- Aksi ----------
     fun capture() {
-        val ar = asp.r
+        val ar = if (asp == Asp.FULL) fullRatio else asp.r
         val f = filt
         val w = wm
         val mir = lens == CameraSelector.LENS_FACING_FRONT
@@ -210,6 +233,7 @@ fun KlaroScreen() {
         val withLive = liveActive && mode != Mode.VIDEO
         val lock = Any()
         var jpeg: ByteArray? = null
+        var thumb: Bitmap? = null
         var mp4: File? = null
         var mp4Done = !withLive
         var saved = false
@@ -220,10 +244,18 @@ fun KlaroScreen() {
                 if (j != null && mp4Done && !saved) {
                     saved = true
                     val vf = mp4
+                    val th = thumb
                     bg.execute {
-                        val ok = ImageProcessor.save(ctx, j, vf)
+                        val res = ImageProcessor.save(ctx, j, vf)
                         vf?.delete()
-                        toast(if (ok) (if (vf != null) "Live Photo tersimpan" else "Foto tersimpan") else "Gagal menyimpan")
+                        if (res != null) {
+                            main.execute {
+                                lastUri = res.uri
+                                lastVideo = false
+                                if (th != null) lastThumb = th.asImageBitmap()
+                            }
+                            toast((if (res.live) "Live Photo" else "Photo") + " saved: " + res.name)
+                        } else toast("Gagal menyimpan")
                     }
                 }
             }
@@ -249,9 +281,9 @@ fun KlaroScreen() {
                     val out = ImageProcessor.process(
                         image.toBitmap(), image.imageInfo.rotationDegrees, mir, ar, f, blur, w, autoText
                     )
+                    val th = ImageProcessor.thumb(out)
                     val bytes = ImageProcessor.jpeg(out)
-                    out.recycle()
-                    synchronized(lock) { jpeg = bytes }
+                    synchronized(lock) { jpeg = bytes; thumb = th }
                     tryFinish()
                 } catch (e: Throwable) {
                     toast("Gagal: ${e.message}")
@@ -277,7 +309,11 @@ fun KlaroScreen() {
         if (hasAudio) pr = pr.withAudioEnabled()
         recording = pr.start(main) { ev ->
             if (ev is VideoRecordEvent.Finalize) {
-                toast(if (ev.hasError()) "Video gagal" else "Video tersimpan")
+                if (ev.hasError()) toast("Video gagal") else {
+                    lastUri = ev.outputResults.outputUri
+                    lastVideo = true
+                    toast("Video saved")
+                }
             }
         }
     }
@@ -295,19 +331,25 @@ fun KlaroScreen() {
         } else action()
     }
 
+    fun openLast() {
+        try {
+            val u = lastUri
+            val i = if (u != null)
+                Intent(Intent.ACTION_VIEW).setDataAndType(u, if (lastVideo) "video/*" else "image/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            else Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+            ctx.startActivity(i)
+        } catch (e: Exception) { toast("Galeri tidak bisa dibuka") }
+    }
+
     // ---------- Data turunan ----------
     val zs = camera?.cameraInfo?.zoomState?.value
-    val ratios = listOf(0.6f, 1f, 2f, 5f).filter {
+    val ratios = listOf(0.6f, 1f, 2f, 3f, 5f).filter {
         it == 1f || (zs != null && it >= zs.minZoomRatio && it <= zs.maxZoomRatio)
     }
     val evState = camera?.cameraInfo?.exposureState
     val evRange = evState?.exposureCompensationRange
     val evStep = evState?.exposureCompensationStep?.toFloat() ?: 0f
-    val flashLabel = when (flash) {
-        ImageCapture.FLASH_MODE_ON -> "ON"
-        ImageCapture.FLASH_MODE_AUTO -> "AUTO"
-        else -> "OFF"
-    }
     fun cycleFlash() {
         flash = when (flash) {
             ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO
@@ -315,37 +357,50 @@ fun KlaroScreen() {
             else -> ImageCapture.FLASH_MODE_OFF
         }
     }
+    fun cycleAsp() { asp = Asp.values()[(asp.ordinal + 1) % Asp.values().size] }
+    fun cycleQual() { qual = Qual.values()[(qual.ordinal + 1) % Qual.values().size] }
+    fun cycleExt() {
+        val opts = listOf(Ext.OFF) + listOf(Ext.HDR, Ext.NIGHT).filter { availExt.contains(it.mode) }
+        if (opts.size == 1) toast("HDR/Night bawaan HP tidak tersedia")
+        else ext = opts[(opts.indexOf(ext) + 1) % opts.size]
+    }
 
     val tiles = listOf(
-        Tile("FLASH", flashLabel, flash != ImageCapture.FLASH_MODE_OFF) { cycleFlash() },
-        Tile("EIS", if (eisOn) "ON" else "OFF", eisOn) { eis = !eis },
-        Tile("ASPECT", asp.label, true) { asp = Asp.values()[(asp.ordinal + 1) % Asp.values().size] },
-        Tile("QUALITY", qual.label, true) { qual = Qual.values()[(qual.ordinal + 1) % Qual.values().size] },
-        Tile("EXPOSURE", "%+.1f".format(evIndex * evStep), evIndex != 0f) { panel = Panel.EV },
-        Tile("GRID", if (grid) "ON" else "OFF", grid) { grid = !grid },
-        Tile("TIMER", if (timer == 0) "OFF" else "${timer}s", timer > 0) {
+        MTile("FLASH", IK.FLASH, "", flash == ImageCapture.FLASH_MODE_OFF, flash != ImageCapture.FLASH_MODE_OFF) { cycleFlash() },
+        MTile("EIS", IK.EIS, "", false, eisOn) { eis = !eis },
+        MTile("ASPECT", IK.ASPECT, asp.label, false, asp != Asp.FULL) { cycleAsp() },
+        MTile("QUALITY", IK.QUALITY, qual.label, false, true) { cycleQual() },
+        MTile("EXPOSURE", IK.EXPOSURE, "", false, evIndex != 0f) { panel = Panel.EV },
+        MTile("GRID", IK.GRID, "", false, grid) { grid = !grid },
+        MTile("TIMER", IK.TIMER, "", timer == 0, timer > 0) {
             timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 }
         },
-        Tile("LEVEL", if (levelOn) "ON" else "OFF", levelOn) { levelOn = !levelOn },
-        Tile("GLASS", glassLv.label, true) { glassLv = GlassLv.values()[(glassLv.ordinal + 1) % GlassLv.values().size] },
-        Tile("TOOLS", if (man.auto) "AUTO" else "MANUAL", !man.auto) { panel = Panel.TOOLS },
-        Tile("CINEMATIC", if (cinematic) "ON" else "OFF", cinematic) {
+        MTile("LEVEL", IK.LEVEL, "", false, levelOn) { levelOn = !levelOn },
+        MTile("GLASS", IK.GLASS, "", false, glassLv != GlassLv.NORMAL) {
+            glassLv = GlassLv.values()[(glassLv.ordinal + 1) % GlassLv.values().size]
+        },
+        MTile("TOOLS", IK.TOOLS, "", false, !man.auto || wm.style != WmStyle.OFF) { panel = Panel.TOOLS },
+        MTile("CINEMATIC", IK.CINEMATIC, "", false, cinematic) {
             cinematic = !cinematic
             if (cinematic) mode = Mode.VIDEO
         },
-        Tile("WATERMARK", wm.style.label, wm.style != WmStyle.OFF) { panel = Panel.WATERMARK },
-        Tile("ABOUT", "v0.2", false) { panel = Panel.ABOUT }
+        MTile("ABOUT", IK.ABOUT, "", false, false) { panel = Panel.ABOUT }
     )
-    val tall = panel == Panel.TOOLS || panel == Panel.WATERMARK
+
+    val modeOrder = listOf(Mode.VIDEO, Mode.PHOTO, Mode.PORTRAIT)
+    val full = asp == Asp.FULL
 
     CompositionLocalProvider(LocalGlass provides glassLv.k) {
-        Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
-
-            // Preview
+        Box(
+            Modifier.fillMaxSize().background(Color.Black)
+                .onSizeChanged { if (it.height > 0) fullRatio = it.width.toFloat() / it.height }
+        ) {
+            // ---------- Preview (full layar) ----------
             Box(
-                Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
-                    .fillMaxWidth().aspectRatio(asp.r)
-                    .clip(RoundedCornerShape(28.dp))
+                (if (full) Modifier.fillMaxSize()
+                else Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 76.dp)
+                    .fillMaxWidth().aspectRatio(asp.r))
+                    .clip(RoundedCornerShape(if (full) 0.dp else 24.dp))
                     .pointerInput(camera) {
                         detectTapGestures { o ->
                             panel = Panel.NONE
@@ -368,7 +423,7 @@ fun KlaroScreen() {
                     val flat = abs(roll) < 1.5f
                     rotate(-roll) {
                         drawLine(
-                            if (flat) AccentA else Color.White,
+                            if (flat) Yellow else Color.White,
                             Offset(size.width * 0.3f, size.height / 2), Offset(size.width * 0.7f, size.height / 2), 4f
                         )
                     }
@@ -387,170 +442,207 @@ fun KlaroScreen() {
                 }
             }
 
-            // Top pills
+            // Scrim atas & bawah biar kontrol terbaca
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(150.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(0.5f), Color.Transparent)))
+            )
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(380.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.6f))))
+            )
+
+            // ---------- Ikon atas (tanpa pill, seperti referensi) ----------
             Row(
-                Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Pill("FLASH $flashLabel", flash != ImageCapture.FLASH_MODE_OFF) { cycleFlash() }
-                Pill(if (live) "LIVE ON" else "LIVE", live) { live = !live }
-                Pill(if (availExt.isEmpty() && ext == Ext.OFF) "HDR -" else ext.label, ext != Ext.OFF) {
-                    val opts = listOf(Ext.OFF) + listOf(Ext.HDR, Ext.NIGHT).filter { availExt.contains(it.mode) }
-                    if (opts.size == 1) toast("HDR/Night bawaan HP tidak tersedia")
-                    else ext = opts[(opts.indexOf(ext) + 1) % opts.size]
+                TopIcon(IK.FLASH, flash != ImageCapture.FLASH_MODE_OFF, off = flash == ImageCapture.FLASH_MODE_OFF) { cycleFlash() }
+                if (mode == Mode.VIDEO) {
+                    TopIcon(IK.EIS, eisOn) { eis = !eis }
+                    TopIcon(IK.QUALITY, true, label = qual.label) { cycleQual() }
+                } else {
+                    TopIcon(IK.LIVE, live) { live = !live }
+                    TopIcon(IK.HDR, ext != Ext.OFF, off = ext == Ext.OFF) { cycleExt() }
                 }
-                Pill(asp.label, false) { asp = Asp.values()[(asp.ordinal + 1) % Asp.values().size] }
+                TopIcon(IK.ASPECT, asp != Asp.FULL, label = asp.label) { cycleAsp() }
+            }
+            if (live && mode != Mode.VIDEO) {
+                Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 68.dp)) {
+                    Glass(Modifier.height(34.dp), RoundedCornerShape(17.dp)) {
+                        Text(
+                            "●  LIVE", color = Yellow, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp)
+                        )
+                    }
+                }
             }
 
-            // Bottom stack
+            // ---------- Tumpukan bawah ----------
             Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                when (panel) {
-                    Panel.MENU -> Glass(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp), RoundedCornerShape(28.dp)
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            tiles.chunked(4).forEach { rowTiles ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    rowTiles.forEach { t -> TileView(t) }
-                                    repeat(4 - rowTiles.size) { Spacer(Modifier.weight(1f)) }
-                                }
-                            }
+                val tm = toastMsg
+                if (tm != null) {
+                    Glass(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), RoundedCornerShape(22.dp)) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Ico(IK.GALLERY, Color.White, 22.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(tm, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    Panel.EV -> Glass(
-                        Modifier.fillMaxWidth().padding(horizontal = 24.dp), RoundedCornerShape(26.dp)
-                    ) {
-                        Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
-                            if (evRange != null && evRange.upper != 0) {
-                                Lbl("EXPOSURE", "%+.1f EV".format(evIndex * evStep))
-                                GSlider(evIndex, evRange.lower.toFloat()..evRange.upper.toFloat()) {
-                                    evIndex = it
-                                    camera?.cameraControl?.setExposureCompensationIndex(it.roundToInt())
-                                }
-                            } else {
-                                Text("Exposure tidak didukung", color = Color.White, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                    Panel.TOOLS -> ToolsPanel(caps, man, { man = it }) { panel = Panel.NONE }
-                    Panel.WATERMARK -> WatermarkPanel(wm, { wm = it; saveWm(ctx, it) }) { panel = Panel.NONE }
-                    Panel.ABOUT -> Glass(
-                        Modifier.fillMaxWidth().padding(horizontal = 24.dp), RoundedCornerShape(26.dp)
-                    ) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text("Klaro v0.2", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                            Text(
-                                "Kamera liquid glass. Dibuat oleh Hidaka. Fitur yang tampil menyesuaikan kemampuan HP.",
-                                color = Color.White.copy(0.75f), fontSize = 12.sp
-                            )
-                        }
-                    }
-                    Panel.NONE -> {}
                 }
 
-                if (!tall) {
-                    // Zoom
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        ratios.forEachIndexed { i, r ->
-                            val sel = abs(zoom - r) < 0.01f
-                            val lift = abs(i - (ratios.size - 1) / 2f) * 8
-                            Glass(
-                                Modifier.offset(y = lift.dp).size(if (sel) 46.dp else 38.dp).clickable {
-                                    zoom = r
-                                    camera?.cameraControl?.setZoomRatio(r)
-                                },
-                                CircleShape, tint = if (sel) AccentA else Color.White
+                if (mode == Mode.PORTRAIT) {
+                    Glass(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), RoundedCornerShape(26.dp)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            if (nativeBokeh) {
+                                Text("BOKEH BAWAAN HP AKTIF", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("f/%.1f".format(fNum), color = Yellow, fontSize = 16.sp,
+                                        fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                                    Chip("AI", aiDepth, h = 32.dp) { aiDepth = true; fNum = 2.8f }
+                                    Spacer(Modifier.width(8.dp))
+                                    Chip("DEPTH", !aiDepth, h = 32.dp) { aiDepth = false }
+                                }
+                                GSlider(fNum, 1.4f..16f) { fNum = it; aiDepth = false }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedContent(
+                    targetState = panel,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + slideInVertically(spring(dampingRatio = 0.8f, stiffness = 380f)) { it / 5 }) togetherWith
+                            fadeOut(tween(120))
+                    },
+                    label = "panel"
+                ) { p ->
+                    when (p) {
+                        Panel.NONE -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ZoomRow(ratios, zoom) { r ->
+                                zoom = r
+                                camera?.cameraControl?.setZoomRatio(r)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            val fw = remember { Filt.values().map { (it.label.length * 8.4f + 30f).dp } }
+                            SlidePill(
+                                Filt.values().map { it.label }, fw, filt.ordinal,
+                                { filt = Filt.values()[it] },
+                                Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                                height = 42.dp, scrollable = true
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Box(Modifier.fillMaxWidth().height(86.dp)) {
+                                Shutter(mode == Mode.VIDEO, recording != null, Modifier.align(Alignment.Center), ::onShutter)
+                                RoundBtn(50.dp, Modifier.align(Alignment.CenterEnd).padding(end = 34.dp),
+                                    onClick = { panel = Panel.MENU }) {
+                                    Box(Modifier.align(Alignment.Center)) { Ico(IK.DOTS, Color.White, 24.dp) }
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                RoundBtn(46.dp, onClick = { openLast() }) {
+                                    val th = lastThumb
+                                    if (th != null) Image(
+                                        th, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop
+                                    ) else Box(Modifier.align(Alignment.Center)) { Ico(IK.GALLERY, Color.White, 22.dp) }
+                                }
+                                SlidePill(
+                                    modeOrder.map { it.label }, listOf(64.dp, 64.dp, 72.dp),
+                                    modeOrder.indexOf(mode),
+                                    {
+                                        if (recording == null) {
+                                            mode = modeOrder[it]
+                                            if (mode != Mode.VIDEO) cinematic = false
+                                        }
+                                    },
+                                    height = 44.dp, textSize = 12.sp
+                                )
+                                RoundBtn(46.dp, onClick = {
+                                    lens = if (lens == CameraSelector.LENS_FACING_BACK)
+                                        CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                                }) { Box(Modifier.align(Alignment.Center)) { Ico(IK.FLIP, Color.White, 24.dp) } }
+                            }
+                        }
+
+                        Panel.MENU -> Glass(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp), RoundedCornerShape(38.dp)
+                        ) {
+                            Column(Modifier.padding(vertical = 20.dp, horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                tiles.chunked(3).forEach { row ->
+                                    Row(Modifier.fillMaxWidth()) {
+                                        row.forEach { t -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { MenuTile(t) } }
+                                    }
+                                }
+                            }
+                        }
+
+                        Panel.EV -> Glass(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp), RoundedCornerShape(38.dp)
+                        ) {
+                            Column(Modifier.padding(18.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Back { panel = Panel.MENU }
+                                    Text("EXPOSURE", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                        letterSpacing = 2.sp, modifier = Modifier.weight(1f),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                    Text("RESET", color = Yellow, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.tap {
+                                            evIndex = 0f
+                                            camera?.cameraControl?.setExposureCompensationIndex(0)
+                                        })
+                                }
+                                if (evRange != null && evRange.upper != 0) {
+                                    Text("%+.1f EV".format(evIndex * evStep), color = Color.White, fontSize = 30.sp,
+                                        fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 8.dp))
+                                    GSlider(evIndex, evRange.lower.toFloat()..evRange.upper.toFloat()) {
+                                        evIndex = it
+                                        camera?.cameraControl?.setExposureCompensationIndex(it.roundToInt())
+                                    }
+                                } else {
+                                    Text("Exposure tidak didukung", color = Color.White, fontSize = 13.sp,
+                                        modifier = Modifier.padding(vertical = 18.dp))
+                                }
+                            }
+                        }
+
+                        Panel.TOOLS, Panel.WATERMARK -> Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SlidePill(
+                                listOf("MANUAL", "WATERMARK"), listOf(110.dp, 130.dp), toolsTab,
+                                { toolsTab = it }, height = 42.dp, textSize = 12.sp
+                            )
+                            if (toolsTab == 0) ToolsPanel(caps, man, { man = it }) { panel = Panel.MENU }
+                            else WatermarkPanel(wm, { wm = it; saveWm(ctx, it) }) { panel = Panel.MENU }
+                        }
+
+                        Panel.ABOUT -> Glass(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp), RoundedCornerShape(38.dp)
+                        ) {
+                            Column(Modifier.padding(20.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Back { panel = Panel.MENU }
+                                    Spacer(Modifier.width(12.dp))
+                                    Text("Klaro v0.3", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                                }
                                 Text(
-                                    (if (r % 1f == 0f) r.toInt().toString() else r.toString()) + "x",
-                                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.align(Alignment.Center)
+                                    "Kamera liquid glass dibuat oleh Hidaka. Fitur yang tampil menyesuaikan kemampuan HP.",
+                                    color = Color.White.copy(0.75f), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp)
                                 )
                             }
                         }
                     }
-
-                    // Aperture (portrait)
-                    if (mode == Mode.PORTRAIT) {
-                        Glass(
-                            Modifier.fillMaxWidth().padding(horizontal = 24.dp), RoundedCornerShape(22.dp)
-                        ) {
-                            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                                if (nativeBokeh) {
-                                    Text("BOKEH BAWAAN HP AKTIF", color = AccentA, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                } else {
-                                    Lbl("DEPTH (software)", "f/%.1f".format(fNum))
-                                    GSlider(fNum, 1.4f..16f) { fNum = it }
-                                }
-                            }
-                        }
-                    }
-
-                    // Filter strip
-                    Glass(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp), RoundedCornerShape(22.dp)
-                    ) {
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()).padding(6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Filt.values().forEach { f ->
-                                val s = f == filt
-                                Box(
-                                    Modifier.height(32.dp).clip(RoundedCornerShape(16.dp))
-                                        .then(if (s) Modifier.background(AccentBrush) else Modifier)
-                                        .clickable { filt = f }.padding(horizontal = 14.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        f.label, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                        color = if (s) Color.Black else Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    ModeSwitch(mode) {
-                        if (recording == null) {
-                            mode = it
-                            if (it != Mode.VIDEO) cinematic = false
-                        }
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 36.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Glass(
-                            Modifier.size(56.dp).clickable {
-                                panel = if (panel == Panel.MENU) Panel.NONE else Panel.MENU
-                            },
-                            CircleShape, tint = if (panel == Panel.MENU) AccentA else Color.White
-                        ) {
-                            Text("MENU", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.align(Alignment.Center))
-                        }
-                        Shutter(mode == Mode.VIDEO, recording != null, ::onShutter)
-                        Glass(
-                            Modifier.size(56.dp).clickable {
-                                lens = if (lens == CameraSelector.LENS_FACING_BACK)
-                                    CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-                            },
-                            CircleShape
-                        ) {
-                            Text("FLIP", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.align(Alignment.Center))
-                        }
-                    }
                 }
             }
         }
@@ -558,55 +650,41 @@ fun KlaroScreen() {
 }
 
 @Composable
-private fun RowScope.TileView(t: Tile) {
+private fun TopIcon(k: IK, on: Boolean, label: String = "", off: Boolean = false, onClick: () -> Unit) {
+    Box(Modifier.size(46.dp).tap(onClick), contentAlignment = Alignment.Center) {
+        Ico(k, if (on) Yellow else Color.White, 30.dp, label, off)
+    }
+}
+
+@Composable
+private fun MenuTile(t: MTile) {
+    val c = if (t.on) Yellow else Color.White
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.tap(t.onClick)) {
+        Box(
+            Modifier.size(62.dp).clip(CircleShape).background(Color.Black.copy(0.28f))
+                .border(if (t.on) 2.dp else 1.dp, if (t.on) Yellow else Color.White.copy(0.35f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) { Ico(t.ik, c, 28.dp, t.label, t.off) }
+        Spacer(Modifier.height(6.dp))
+        Text(t.title, color = c, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+    }
+}
+
+@Composable
+private fun Shutter(video: Boolean, recording: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    var pressed by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "shutter")
     Glass(
-        Modifier.weight(1f).height(62.dp).clickable(onClick = t.onClick),
-        RoundedCornerShape(18.dp), tint = if (t.on) AccentA else Color.White
+        modifier.size(82.dp).graphicsLayer { scaleX = sc; scaleY = sc }
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { onClick() })
+            },
+        CircleShape
     ) {
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(t.title, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            Text(t.value, color = AccentA, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-        }
-    }
-}
-
-@Composable
-private fun ModeSwitch(mode: Mode, onSelect: (Mode) -> Unit) {
-    val w = 92.dp
-    val x by animateDpAsState(w * mode.ordinal, label = "mode")
-    Glass(Modifier.width(w * 3 + 8.dp).height(40.dp), RoundedCornerShape(20.dp)) {
         Box(
-            Modifier.offset(x = x + 4.dp).padding(vertical = 4.dp).width(w).fillMaxHeight()
-                .clip(RoundedCornerShape(16.dp)).background(AccentBrush)
-        )
-        Row(Modifier.padding(horizontal = 4.dp)) {
-            Mode.values().forEach { m ->
-                Box(
-                    Modifier.width(w).fillMaxHeight().clickable { onSelect(m) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        m.label, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        color = if (mode == m) Color.Black else Color.White
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Shutter(video: Boolean, recording: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.size(84.dp).border(3.dp, AccentBrush, CircleShape).padding(7.dp)
-            .clip(CircleShape).background(Color.White.copy(0.12f)).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        val inner = if (recording) 28.dp else 62.dp
-        Box(
-            Modifier.size(inner)
+            Modifier.align(Alignment.Center).size(if (recording) 30.dp else 62.dp)
                 .clip(if (recording) RoundedCornerShape(8.dp) else CircleShape)
-                .background(if (video) Color(0xFFFF4D6D) else Color.White)
+                .background(if (video) Color(0xFFFF4D4D) else Color.White)
         )
     }
 }
