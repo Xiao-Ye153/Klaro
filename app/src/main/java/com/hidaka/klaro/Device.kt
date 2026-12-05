@@ -190,7 +190,7 @@ fun shutterLabel(ns: Long): String =
 
 @SuppressLint("UnsafeOptInUsageError")
 @OptIn(ExperimentalCamera2Interop::class)
-fun applyManual(cam: Camera, m: Manual, caps: Caps, cinematic: Boolean) {
+fun applyManual(cam: Camera, m: Manual, caps: Caps, cinematic: Boolean, lock: Boolean = false) {
     try {
         val c2 = Camera2CameraControl.from(cam.cameraControl)
         val b = CaptureRequestOptions.Builder()
@@ -212,6 +212,11 @@ fun applyManual(cam: Camera, m: Manual, caps: Caps, cinematic: Boolean) {
         }
         if (!m.auto && m.wb != Wb.AUTO) {
             b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, m.wb.v)
+            any = true
+        }
+        if (lock) {
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, true)
             any = true
         }
         val fps = caps.fps24
