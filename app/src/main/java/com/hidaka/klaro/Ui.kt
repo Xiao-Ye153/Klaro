@@ -46,7 +46,7 @@ fun Modifier.tap(onClick: () -> Unit): Modifier =
     this.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
 
 // ---------------- Ikon (digambar sendiri) ----------------
-enum class IK { FLASH, LIVE, HDR, ASPECT, QUALITY, EIS, EXPOSURE, GRID, TIMER, LEVEL, GLASS, TOOLS, CINEMATIC, ABOUT, DOTS, FLIP, GALLERY, SHARP }
+enum class IK { FLASH, LIVE, HDR, ASPECT, QUALITY, EIS, EXPOSURE, GRID, TIMER, LEVEL, GLASS, TOOLS, CINEMATIC, ABOUT, DOTS, FLIP, GALLERY, SHARP, HORIZON, LOCK, HISTO }
 
 private fun DrawScope.corners(c: Color, s: Float, sw: Float) {
     val m = s * 0.06f
@@ -149,6 +149,26 @@ fun Ico(k: IK, tint: Color, sz: Dp = 30.dp, label: String = "", off: Boolean = f
                     drawLine(tint, o(.84f, .38f), o(.9f, .24f), sw, cap); drawLine(tint, o(.84f, .38f), o(.70f, .34f), sw, cap)
                     drawLine(tint, o(.16f, .62f), o(.10f, .76f), sw, cap); drawLine(tint, o(.16f, .62f), o(.30f, .66f), sw, cap)
                 }
+                IK.HISTO -> {
+                    val hs = floatArrayOf(.35f, .6f, .85f, .5f, .7f, .3f)
+                    for (i in hs.indices) {
+                        val x = (.12f + i * .15f) * s
+                        drawLine(tint, Offset(x, .9f * s), Offset(x, (.9f - hs[i] * .7f) * s), sw, cap)
+                    }
+                }
+                IK.HORIZON -> {
+                    drawLine(tint, o(.04f, .5f), o(.96f, .5f), sw, cap)
+                    drawLine(tint, o(.5f, .22f), o(.5f, .38f), sw, cap)
+                    drawLine(tint, o(.5f, .62f), o(.5f, .78f), sw, cap)
+                    drawCircle(tint, s * .10f, o(.5f, .5f), style = st)
+                }
+                IK.LOCK -> {
+                    drawRoundRect(color = tint, topLeft = o(.2f, .44f), size = Size(.6f * s, .46f * s),
+                        cornerRadius = CornerRadius(.1f * s), style = st)
+                    drawArc(color = tint, startAngle = 180f, sweepAngle = 180f, useCenter = false,
+                        topLeft = Offset(s * .3f, s * .1f), size = Size(s * .4f, s * .6f), style = st)
+                    drawCircle(tint, s * .06f, o(.5f, .67f))
+                }
                 IK.SHARP -> {
                     val p = Path()
                     p.moveTo(.5f * s, .06f * s); p.lineTo(.95f * s, .92f * s); p.lineTo(.05f * s, .92f * s); p.close()
@@ -180,12 +200,12 @@ fun Chip(label: String, sel: Boolean, modifier: Modifier = Modifier, h: Dp = 38.
     val shape = RoundedCornerShape(50)
     Box(
         modifier.height(h).clip(shape).background(Color.Black.copy(0.25f))
-            .border(1.5.dp, if (sel) Yellow else Color.White.copy(0.35f), shape)
+            .border(1.5.dp, if (sel) Accent else Color.White.copy(0.35f), shape)
             .tap(onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            label, color = if (sel) Yellow else Color.White, fontSize = 13.sp,
+            label, color = if (sel) Accent else Color.White, fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold, maxLines = 1
         )
     }
@@ -267,7 +287,7 @@ fun SlidePill(
                         .graphicsLayer { scaleX = sc; scaleY = sc }
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(0.10f))
-                        .border(1.5.dp, Yellow, RoundedCornerShape(50))
+                        .border(1.5.dp, Accent, RoundedCornerShape(50))
                 )
                 Row(Modifier.fillMaxHeight()) {
                     labels.forEachIndexed { i, t ->
@@ -277,7 +297,7 @@ fun SlidePill(
                         ) {
                             Text(
                                 t, fontSize = textSize, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                                color = if (i == cur) Yellow else Color.White
+                                color = if (i == cur) Accent else Color.White
                             )
                         }
                     }
