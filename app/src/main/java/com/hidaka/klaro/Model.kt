@@ -6,7 +6,7 @@ import android.util.Size
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.video.Quality
 
-enum class Mode(val label: String) { PHOTO("PHOTO"), VIDEO("VIDEO"), PORTRAIT("PORTRAIT") }
+enum class Mode(val label: String) { PHOTO("PHOTO"), VIDEO("VIDEO"), PORTRAIT("PORTRAIT"), CINEMATIC("CINE"), NIGHT("NIGHT"), LAPSE("LAPSE"), PRO("PRO") }
 
 enum class Asp(val label: String, val r: Float) {
     FULL("FULL", 0f), A34("3:4", 3f / 4f), A916("9:16", 9f / 16f), A11("1:1", 1f), A169("16:9", 16f / 9f)
