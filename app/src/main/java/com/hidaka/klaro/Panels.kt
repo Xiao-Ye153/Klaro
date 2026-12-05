@@ -30,7 +30,7 @@ import kotlin.math.roundToInt
 fun Lbl(t: String, v: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(t, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        Text(v, color = Yellow, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(v, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -49,7 +49,7 @@ fun GSlider(value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Flo
         onValueChange = onChange,
         valueRange = range,
         colors = SliderDefaults.colors(
-            thumbColor = Color.White, activeTrackColor = Yellow,
+            thumbColor = Color.White, activeTrackColor = Accent,
             inactiveTrackColor = Color.White.copy(0.22f)
         )
     )
@@ -144,7 +144,7 @@ fun WatermarkPanel(wm: Watermark, onChange: (Watermark) -> Unit, onBack: () -> U
                             BasicTextField(
                                 value = txt, onValueChange = { txt = it }, singleLine = true,
                                 textStyle = TextStyle(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                                cursorBrush = SolidColor(Yellow)
+                                cursorBrush = SolidColor(Accent)
                             )
                         }
                         Chip("Save", true) { onChange(wm.copy(text = txt)) }
