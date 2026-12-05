@@ -1,6 +1,7 @@
 package com.hidaka.klaro
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -32,16 +33,10 @@ fun SplashScreen(onStart: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(28.dp))
-        Canvas(Modifier.size(96.dp)) {
-            val s = size.minDimension
-            drawRoundRect(Color(0xFF14172A), cornerRadius = CornerRadius(s * 0.26f))
-            drawRoundRect(Color.White.copy(0.9f), cornerRadius = CornerRadius(s * 0.26f), style = Stroke(s * 0.03f))
-            drawRoundRect(Color(0xFFE9ECF4), topLeft = Offset(s * 0.2f, s * 0.3f), size = Size(s * 0.6f, s * 0.42f),
-                cornerRadius = CornerRadius(s * 0.08f))
-            drawCircle(Color(0xFF0B0B0F), s * 0.15f, Offset(s * 0.5f, s * 0.51f))
-            drawCircle(Color.White.copy(0.35f), s * 0.07f, Offset(s * 0.5f, s * 0.51f))
-            drawCircle(Yellow, s * 0.025f, Offset(s * 0.71f, s * 0.37f))
-        }
+        Image(
+            painterResource(R.drawable.klaro_logo), null,
+            Modifier.size(112.dp).clip(RoundedCornerShape(26.dp))
+        )
         Spacer(Modifier.height(12.dp))
         Text("Klaro", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
         Text(
