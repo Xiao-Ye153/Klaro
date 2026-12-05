@@ -37,7 +37,8 @@ object ImageProcessor {
 
     fun process(
         src: Bitmap, rot: Int, mirror: Boolean, aspect: Float, filt: Filt,
-        blur: Float, wm: Watermark, autoText: String, sharp: Float = 0f, ai: Boolean = false
+        blur: Float, wm: Watermark, autoText: String, sharp: Float = 0f, ai: Boolean = false,
+        level: Float = 0f
     ): Bitmap {
         var b = src
         if (rot != 0 || mirror) {
@@ -46,6 +47,7 @@ object ImageProcessor {
             if (mirror) m.postScale(-1f, 1f)
             b = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
         }
+        if (abs(level) > 0.3f) b = levelRotate(b, level)
         val cur = b.width.toFloat() / b.height
         if (abs(cur - aspect) > 0.01f) {
             b = if (cur > aspect) {
@@ -73,6 +75,23 @@ object ImageProcessor {
             }
         }
         return b
+    }
+
+    /** Luruskan horizon: putar sedikit lalu zoom-in minimum supaya tidak ada sudut kosong. */
+    private fun levelRotate(b: Bitmap, deg: Float): Bitmap {
+        val w = b.width
+        val h = b.height
+        val rad = Math.toRadians(abs(deg).toDouble())
+        val ratio = max(w, h).toFloat() / min(w, h)
+        val s = (kotlin.math.cos(rad) + kotlin.math.sin(rad) * ratio).toFloat()
+        val m = Matrix()
+        m.postTranslate(-w / 2f, -h / 2f)
+        m.postRotate(deg)
+        m.postScale(s, s)
+        m.postTranslate(w / 2f, h / 2f)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawBitmap(b, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        return out
     }
 
     private fun applyMatrix(b: Bitmap, m: FloatArray): Bitmap {
