@@ -13,10 +13,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
-val Yellow = Color(0xFFFFD60A)
-val AccentA = Yellow
-val AccentB = Yellow
-val AccentBrush = Brush.linearGradient(listOf(Yellow, Yellow))
+val Accent = Color(0xFFB9A8FF)
+val AccentA = Accent
+val AccentB = Accent
+val AccentBrush = Brush.linearGradient(listOf(Accent, Accent))
 
 /** Opasitas dasar kaca asap (diatur lewat mode GLASS). */
 val LocalGlass = compositionLocalOf { 0.62f }
