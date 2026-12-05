@@ -11,8 +11,8 @@ android {
         applicationId = "com.hidaka.klaro"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.6.0"
     }
     buildTypes {
         release {
@@ -49,4 +49,9 @@ dependencies {
 
     // Segmentasi orang on-device (model ikut di dalam APK) untuk bokeh AI sungguhan
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+
+    // Export video Sinematic (color grade ditanam ke file video)
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-effect:1.4.1")
+    implementation("androidx.media3:media3-common:1.4.1")
 }
